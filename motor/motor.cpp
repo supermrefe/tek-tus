@@ -159,7 +159,8 @@ static void komutIsle(std::vector<uint8_t>& m) {
     switch (t) {
     case 1: if (n == 8) {
         g_monitor = m[1]; g_maxH = std::clamp<int>(al<uint16_t>(m, 2), 240, 4320); g_fps = std::clamp<int>(m[4], 1, 120);
-        g_bitrate = std::clamp<uint32_t>(al<uint32_t>(m, 5), 300000, 150000000); g_yenidenKur = true; g_ayarGeldi = true; if (auto a = akisAl()) a->tavan = g_bitrate.load();
+        g_bitrate = std::clamp<uint32_t>(al<uint32_t>(m, 5), 300000, 150000000); if (auto a = akisAl()) { a->tavan = g_bitrate.load(); if (!g_ayarGeldi) a->bitrate = std::min<uint32_t>(30000000, g_bitrate); } // akış ayardan önce açılır: başlangıç hızı ilk ayarla belli olur
+        g_yenidenKur = true; g_ayarGeldi = true;
     } break;
     case 2: if (n == 4) { uint32_t id = al<uint32_t>(m, 1); if ((int32_t)(id - g_onay) > 0 && (int32_t)(g_kareNo - id) >= 0) g_onay = id; } break;
     case 3: if (n == 1) g_pencere = std::clamp<int>(m[1], 1, 60); break;
@@ -439,7 +440,8 @@ struct Yakalayici {
         D3D11_TEXTURE2D_DESC d; son->GetDesc(&d); float z[4] = {.10f, .14f, .20f, 1}; c->ClearRenderTargetView(v.Get(), z);
         for (uint32_t i = 0; i < 24; i++) { LONG x = (LONG)((i * 197 + n * (3 + i % 7)) % d.Width), y = (LONG)((i * 131) % (d.Height - 90)); D3D11_RECT k{x, y, std::min<LONG>(x + 160, d.Width), y + 90}; float b[4] = {(i * 37 % 100) / 100.f, (i * 61 % 100) / 100.f, (n + i) % 60 / 60.f, 1}; c->ClearView(v.Get(), b, &k, 1); }
         // Oyun görüntüsü gibi zor içerik: her karede yeri ve rengi değişen küçük kareler, kodlayıcıyı bit hızı sınırına dayar.
-        for (uint32_t i = 0; i < 700; i++) { uint32_t q = (i * 2654435761u) ^ (n / 2 * 40503u + i * i); LONG x = (LONG)(q % (d.Width - 40)), y = (LONG)((q >> 11) % (d.Height - 40)); D3D11_RECT k{x, y, x + 12 + (LONG)(q & 15), y + 12 + (LONG)(q >> 4 & 15)}; float b[4] = {(q >> 3 & 63) / 63.f, (q >> 9 & 63) / 63.f, (q >> 15 & 63) / 63.f, 1}; c->ClearView(v.Get(), b, &k, 1); }
+        static const bool kolay = GetEnvironmentVariableW(L"TEKTUS_DESEN", nullptr, 0) > 0; // hat.mjs kolay: az veri üreten görüntü
+        for (uint32_t i = 0; i < (kolay ? 0u : 700u); i++) { uint32_t q = (i * 2654435761u) ^ (n / 2 * 40503u + i * i); LONG x = (LONG)(q % (d.Width - 40)), y = (LONG)((q >> 11) % (d.Height - 40)); D3D11_RECT k{x, y, x + 12 + (LONG)(q & 15), y + 12 + (LONG)(q >> 4 & 15)}; float b[4] = {(q >> 3 & 63) / 63.f, (q >> 9 & 63) / 63.f, (q >> 15 & 63) / 63.f, 1}; c->ClearView(v.Get(), b, &k, 1); }
         return S_OK;
     }
     bool ac() {
@@ -495,7 +497,7 @@ struct Yakalayici {
         if (dd.Rotation > DXGI_MODE_ROTATION_IDENTITY)
             vctx->VideoProcessorSetStreamRotation(vp.Get(), 0, TRUE, (D3D11_VIDEO_PROCESSOR_ROTATION)(dd.Rotation - 1));
 
-        auto akis = akisAl();
+        auto akis = akisAl(); if (akis) { akis->tavan = std::min<uint32_t>(g_bitrate, h < 1080 ? 25000000 : h < 1440 ? 60000000 : 150000000); akis->bitrate = std::min<uint32_t>(akis->bitrate, akis->tavan); } // ekran istenenden küçükse tavan gerçek boyuta göre
         kod = std::make_unique<Kodlayici>();
         if (!kod->kur(dev.Get(), luid, w, h, g_fps, akis ? akis->bitrate.load() : g_bitrate.load(), akis && akis->kodek)) { hata = "kodlayici"; kod.reset(); return false; }
 

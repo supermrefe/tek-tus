@@ -12,7 +12,7 @@ final class Akis {
     static final int PARCA = 1152, BAS = 31;
     private final DatagramSocket s; private final InetSocketAddress pc; private final int sid; private final SecretKeySpec anahtar; private final Dinleyici d;
     private Cipher coz, sar; private long sayac; private volatile boolean dur; private Thread is, yoklayici;
-    /** Testte yapay kayıp: 0–1. */ double kayipOrani; private final Random zar = new Random(1); /** Testte Wi-Fi duraklaması: 150 ms'de bir bu kadar ms alım yok. */ int takilmaMs; private long sonTakilma;
+    /** Testte yapay kayıp: 0–1. */ double kayipOrani; private final Random zar = new Random(1); /** Testte Wi-Fi duraklaması: 150 ms'de bir (50 ms'den uzunsa 4 sn'de bir) bu kadar ms alım yok. */ int takilmaMs; private long sonTakilma; /** Testte dar hat: Mbit/sn; fazlası alma kuyruğunda birikir. */ int hatMbit; private long hatBos;
 
     // ölçümler
     volatile long fark; volatile int rttUs = 50000; private long farkRtt = Long.MAX_VALUE, farkZaman;
@@ -46,14 +46,14 @@ final class Akis {
     private void geriBildir() {
         int a, k, t, b; synchronized (kilit) {
             // Kayıp, bilgisayarın verdiği paket numaralarındaki boşluktur. Geç gelen paket kayıp sayılmaz: Wi-Fi paketleri zaten kümeler hâlinde getirir.
-            long yok = enSon - raporSon - gelenPaket + gecBorc; a = (int) Math.min(65535, gelenPaket); raporSon = enSon; gelenPaket = 0; gecBorc = Math.min(0, yok); k = (int) Math.max(0, Math.min(65535, yok)); kayipSay += k; t = fAtilan; b = fN > 0 && enAz < Long.MAX_VALUE ? (int) Math.max(0, Math.min(30000, (fTop / fN - enAz) / 1000)) : 0; fAtilan = 0; fTop = fN = 0; }
+            long yok = enSon - raporSon - gelenPaket + gecBorc; a = (int) Math.min(65535, gelenPaket); raporSon = enSon; gelenPaket = 0; gecBorc = Math.min(0, yok); k = (int) Math.max(0, Math.min(65535, yok)); kayipSay += k; t = fAtilan; b = fN > 0 && enAz < Long.MAX_VALUE ? (int) Math.max(0, Math.min(30000, (fTop / fN - enAz) / 1000)) : bekleyen ? 65535 : 0; fAtilan = 0; fTop = fN = 0; }
         yolla(yeni(9).put((byte) 13).putShort((short) a).putShort((short) k).putShort((short) t).putShort((short) b).array());
     }
     private final Object kilit = new Object();
 
     // ---- kare toplama ----
     private static final class Kare { int no, veri, grup, uz, w, h, bayrak, gelen, onarilan; long an, gon, ilk, sonPaket, sonIstek; byte[] b; boolean[] var, esVar; byte[][] es; boolean tamam; }
-    private final TreeMap<Integer, Kare> acik = new TreeMap<>(); private int sonraki; private boolean anahtarBekle = true; private long sonAnahtarIstegi, bosluktan;
+    private final TreeMap<Integer, Kare> acik = new TreeMap<>(); private int sonraki; private boolean anahtarBekle = true; private long sonAnahtarIstegi, bosluktan; private volatile boolean bekleyen;
 
     private final long[] gorulen = new long[1024]; private volatile long enSon;
     private void al() {
@@ -61,7 +61,7 @@ final class Akis {
         while (!dur) {
             try {
                 int is = acik.isEmpty() ? 100 : 3; if (is != sure) s.setSoTimeout(sure = is);
-                if (takilmaMs > 0 && us() - sonTakilma > 150000) { Thread.sleep(takilmaMs); sonTakilma = us(); } p.setLength(t.length); s.receive(p); int n = p.getLength(); if (n < 29) continue; if (kayipOrani > 0 && zar.nextDouble() < kayipOrani) continue;
+                if (takilmaMs > 0 && us() - sonTakilma > (takilmaMs > 50 ? 4000000 : 150000)) { Thread.sleep(takilmaMs); sonTakilma = us(); } p.setLength(t.length); s.receive(p); int n = p.getLength(); if (n < 29) continue; if (hatMbit > 0) { hatBos = Math.max(hatBos, us() - 2000) + n * 8L / hatMbit; while (us() < hatBos) Thread.onSpinWait(); } if (kayipOrani > 0 && zar.nextDouble() < kayipOrani) continue;
                 System.arraycopy(t, 4, iv, 4, 8); coz.init(Cipher.DECRYPT_MODE, anahtar, new GCMParameterSpec(128, iv)); coz.updateAAD(t, 0, 12); int m = coz.doFinal(t, 12, n - 12, c, 0);
                 long sy = ByteBuffer.wrap(t, 4, 8).order(ByteOrder.LITTLE_ENDIAN).getLong(); int y = (int) (sy & 1023); if (sy <= enSon - 1024 || gorulen[y] == sy) continue; gorulen[y] = sy; synchronized (kilit) { if (enSon == 0) raporSon = sy - 1; enSon = Math.max(enSon, sy); gelenPaket++; } // yakalanıp yeniden gönderilen paket
                 sonPaket = us(); baytSay += n; isle(c, m);
@@ -105,7 +105,7 @@ final class Akis {
         }
     }
     private void denetle() {
-        long s = us();
+        long s = us(); bekleyen = !acik.isEmpty();
         if (anahtarBekle) { if (s - sonAnahtarIstegi > 100000 + rttUs) { sonAnahtarIstegi = s; anahtarIste(); } }
         if (acik.isEmpty()) return;
         Kare k = anahtarBekle ? acik.firstEntry().getValue() : acik.get(sonraki); boolean yeniVar = !acik.isEmpty() && acik.lastKey() - (k == null ? sonraki : k.no) > 0;

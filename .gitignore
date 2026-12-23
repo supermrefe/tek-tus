@@ -1,6 +1,5 @@
 bin/
-bin-yeni/
-bin-eski/
+bin-*/
 veri/
 testler/cikti/
 *.obj
@@ -8,4 +7,8 @@ testler/cikti/
 *.pfx
 *.pem
 *.key
-dagitim/*.idsig
+*.p12
+*.parola
+*.jks
+*.keystore
+dagitim/

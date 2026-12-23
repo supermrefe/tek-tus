@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import net from 'node:net';
 export const kok = fileURLToPath(new URL('..', import.meta.url));
 export const bekle = ms => new Promise(r => setTimeout(r, ms));
-export const HEDEF = kok + 'bin/hedef.exe', TEKTUS = kok + 'bin-yeni/TekTus.exe';
+export const HEDEF = kok + 'bin/hedef.exe', BIN = process.env.TT_BIN || 'bin-yeni', TEKTUS = kok + BIN + '/TekTus.exe';
 let gecti = 0, kaldi = 0;
 export function denetle(ad, kosul, ek = '') { kosul ? gecti++ : kaldi++; console.log((kosul ? 'GEÇTİ  ' : 'KALDI  ') + ad + (ek !== '' ? '  → ' + ek : '')); return kosul; }
 export const sonuc = () => { console.log(`\n${gecti} geçti, ${kaldi} kaldı`); process.exitCode = kaldi ? 1 : 0; };

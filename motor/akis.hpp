@@ -164,7 +164,7 @@ struct Akis {
     void video(uint32_t no, bool anahtar, uint16_t w, uint16_t h, int64_t an, const uint8_t* p, size_t n) {
         int veri = (int)((n + PARCA - 1) / PARCA); if (!veri || veri > 60000) return;
         int grup = std::clamp((veri * fecYuzde + 99) / 100, 1, 250);
-        uint32_t gec = (uint32_t)std::clamp<int64_t>(saat() - an, 0, 1000000); // yakalama → gönderim: ağdaki birikmeyi kodlama süresinden ayırır
+        videoBayt += n; uint32_t gec = (uint32_t)std::clamp<int64_t>(saat() - an, 0, 1000000); // yakalama → gönderim: ağdaki birikmeyi kodlama süresinden ayırır
         Paketler pk; pk.no = no; pk.v.reserve(veri + grup);
         auto baslik = [&](std::vector<uint8_t>& v, uint16_t i, bool es_) {
             v.assign(BAS + PARCA, 0); v[0] = 1; memcpy(&v[1], &no, 4); memcpy(&v[5], &i, 2); uint16_t d = (uint16_t)veri; memcpy(&v[7], &d, 2); v[9] = (uint8_t)grup;
@@ -179,14 +179,24 @@ struct Akis {
 
     // ---- bit hızı: gerçek kayıp ya da SÜREN birikme varsa düş, temizse hızla çık ----
     // Tek bir gecikme sıçraması (Wi-Fi taraması, küme hâlinde teslim) kaliteyi düşürmez; yoksa sağlam hatta görüntü boşuna bozulur.
-    int64_t sonDus = 0, sonArt = 0; double topPaket = 0, topKayip = 0; int birikSay = 0;
+    // Hedef yalnız gerçekten o hıza yakın veri akarken artar (durağan ekranda hat sınanmamıştır). Üst üste tıkanılan hız hatırlanır, ona yaklaşırken yavaşlanır.
+    int64_t sonDus = 0, sonArt = 0, hizZaman = 0; double topPaket = 0, topKayip = 0, akan = 0, tikanma = 0, sonTik = 0; int birikSay = 0; std::atomic<uint64_t> videoBayt{0};
+    static constexpr int BILINMIYOR = 65535; // telefon kare bekliyor ama bu aralıkta tamamlanan olmadı
     void geriBildirim(uint32_t alinan, uint32_t kayip, uint32_t atilan, int birikme) {
         int64_t t = saat(); topPaket = topPaket * .9 + alinan + kayip; topKayip = topKayip * .9 + kayip; // ~1 sn'lik ortalama
-        double oran = topPaket > 0 ? topKayip / topPaket : 0; birikSay = birikme > 30 ? birikSay + 1 : 0;
+        if (!hizZaman) { hizZaman = t; videoBayt = 0; } else if (t - hizZaman > 500000) { akan = videoBayt.exchange(0) * 8e6 / (t - hizZaman); hizZaman = t; }
+        bool belli = birikme != BILINMIYOR; double oran = topPaket > 0 ? topKayip / topPaket : 0; if (belli) birikSay = birikme > 30 ? birikSay + 1 : 0;
         int hedef = std::clamp((int)(oran * 250) + 5, 5, 40), f = fecYuzde; fecYuzde = hedef > f ? hedef : std::max(hedef, f - 1);
-        bool agir = atilan || (birikSay >= 4 && birikme > 60);
-        if ((agir || oran > .10 || birikSay >= 4) && t - sonDus > 600000) { bitrate = std::max<uint32_t>(3000000, (uint32_t)(bitrate * (agir ? .7 : .85))); sonDus = t; }
-        else if (oran < .04 && birikme < 25 && t - sonDus > 1000000 && t - sonArt > 250000 && bitrate < tavan) { bitrate = std::min<uint32_t>(tavan, (uint32_t)(bitrate * 1.08)); sonArt = t; }
+        bool agir = atilan || (belli && (birikSay >= 4 && birikme > 60 || birikSay >= 2 && birikme > 100));
+        if ((agir || oran > .10 || birikSay >= 4) && t - sonDus > 600000) {
+            // Tek takılma hattın sınırı değildir; 30 sn içinde benzer hızda ikincisi sınırdır.
+            double b = bitrate; tikanma = sonTik && t - sonDus < 30000000 && b > sonTik * .7 && b < sonTik * 1.4 ? std::max(b, sonTik) : 0; sonTik = b;
+            bitrate = std::max<uint32_t>(1500000, (uint32_t)(bitrate * (agir ? .7 : .85))); sonDus = t; birikSay = 0; }
+        else if (belli && oran < .04 && t - sonDus > 1000000 && t - sonArt > 250000 && bitrate < tavan && akan > bitrate * .6) {
+            if (tikanma && (bitrate > tikanma * 1.1 || t - sonDus > 60000000)) tikanma = 0; // eski sınır aşıldı ya da çok eskidi: hat düzelmiş
+            bool yakin = tikanma && bitrate > tikanma * .8;
+            if (birikme < (yakin ? 12 : 25)) { bitrate = std::min<uint32_t>(tavan, (uint32_t)(bitrate * (yakin ? 1.02 : 1.08))); sonArt = t; }
+        }
         if (bitrate > tavan) bitrate = tavan.load();
     }
     bool tekrar(uint64_t c) { // yakalanıp yeniden gönderilen paketi at

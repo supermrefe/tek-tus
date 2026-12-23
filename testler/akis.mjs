@@ -16,5 +16,5 @@ try {
   if (x) { hedef('titret', x[0]); s = await bul(/^TITRESIM 0 [1-9]/, 2000); denetle('Titreşim telefona geliyor', !!s, s); } await bul(/^KOL BITTI/); 
   de('bit ' + kok + 'testler/cikti/akis.' + kodek); console.log('       ', await bul(/^BIT/)); de('son'); await bekle(900); denetle('Bağlantı bitince sanal kol çıktı', hedef('xinput').split(/\r?\n/).filter(Boolean).length === once);
   }
-  console.log('        kart yükü:', execSync('nvidia-smi --query-gpu=utilization.gpu,utilization.encoder --format=csv,noheader').toString().trim()); sat.filter(x => /^(DURUM|KAPANDI)/.test(x)).slice(0, 3).forEach(x => console.log('        ' + x));
+  try { console.log('        kart yükü:', execSync('nvidia-smi --query-gpu=utilization.gpu,utilization.encoder --format=csv,noheader').toString().trim()); } catch { /* NVIDIA aracı yok */ } sat.filter(x => /^(DURUM|KAPANDI)/.test(x)).slice(0, 3).forEach(x => console.log('        ' + x));
 } catch (e) { denetle('Beklenmeyen hata yok', false, e.stack); } finally { anim?.kill(); j?.kill(); tektusDurdur(); const { readdirSync, readFileSync } = await import('node:fs'); const v = kok + 'testler/cikti/veri/'; for (const f of readdirSync(v).filter(x => x.endsWith('.log'))) console.log(readFileSync(v + f, 'utf8').split('\n').filter(x => /motor:|HATA|UYARI|PC/.test(x)).slice(-9).join('\n')); sonuc(); process.exit(); }

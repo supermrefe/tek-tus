@@ -11,7 +11,7 @@ final class Video {
     private static final class K { byte[] d; int n, w, h; boolean a, hevc; long an; }
     private final LinkedBlockingQueue<K> kuyruk = new LinkedBlockingQueue<>(); private final Runnable anahtarIste; private final Runnable ilkKare; private volatile Surface yuzey; private volatile boolean dur; private MediaCodec c; private Thread cikan; private int w, h; private boolean hevc, bekle = true, ilk = true; private final Thread is; private final HandlerThread olay = new HandlerThread("cizildi");
     volatile int cizilen, fazla; volatile long toplamUs, cozmeUs; volatile Akis akis; volatile int fps = 60; volatile String ad = ""; private final ConcurrentHashMap<Long, Long> giris = new ConcurrentHashMap<>();
-    volatile int genislik, yukseklik;
+    volatile int genislik, yukseklik; private volatile int hata; /** Çözücü bu boyutu art arda açamadı. */ Runnable acilmadi;
 
     Video(Runnable anahtarIste, Runnable ilkKare) { this.anahtarIste = anahtarIste; this.ilkKare = ilkKare; olay.start(); is = new Thread(this::calis, "cozucu"); is.start(); }
     void yuzey(Surface s) { synchronized (this) { yuzey = s; if (s == null) kapat(); } if (s != null) { bekle = true; anahtarIste.run(); } }
@@ -20,6 +20,9 @@ final class Video {
 
     /** HEVC'yi donanımda çözebiliyor muyuz? Çözemiyorsak bilgisayardan H.264 istenir. */
     static boolean hevcVar() { for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) if (!i.isEncoder() && i.isHardwareAccelerated()) for (String t : i.getSupportedTypes()) if (t.equalsIgnoreCase(MediaFormat.MIMETYPE_VIDEO_HEVC)) return true; return false; }
+
+    /** Donanım çözücü bu boyutu ve hızı açabilir mi? Bilinmiyorsa evet; açamazsa acilmadi devreye girer. */
+    static boolean yapar(int w, int h, int fps) { String t = hevcVar() ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC; boolean bulundu = false; for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) if (!i.isEncoder() && i.isHardwareAccelerated()) for (String x : i.getSupportedTypes()) if (x.equalsIgnoreCase(t)) { bulundu = true; if (i.getCapabilitiesForType(x).getVideoCapabilities().areSizeAndRateSupported(w, h, fps)) return true; } return !bulundu; }
 
     private void calis() {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
@@ -34,7 +37,7 @@ final class Video {
                 ByteBuffer b = c.getInputBuffer(i); if (b.capacity() < k.n) { c.queueInputBuffer(i, 0, 0, 0, 0); bekle = true; anahtarIste.run(); continue; }
                 b.clear(); b.put(k.d, 0, k.n); giris.put(k.an, Akis.us()); c.queueInputBuffer(i, 0, k.n, k.an, k.a ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
             }
-        } catch (InterruptedException e) { /* bitiyor */ } catch (Exception e) { android.util.Log.w("tektus", "çözücü", e); synchronized (this) { kapat(); } bekle = true; SystemClock.sleep(100); anahtarIste.run(); }
+        } catch (InterruptedException e) { /* bitiyor */ } catch (Exception e) { android.util.Log.w("tektus", "çözücü", e); boolean say; synchronized (this) { say = yuzey != null && yuzey.isValid(); kapat(); } bekle = true; if (say && ++hata >= 3) { hata = 0; acilmadi.run(); } SystemClock.sleep(100); anahtarIste.run(); }
     }
     private void ac(K k) throws Exception {
         String t = k.hevc ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC; MediaCodec m = null; w = k.w; h = k.h; hevc = k.hevc;
@@ -49,7 +52,7 @@ final class Video {
     }
     private void cikar(MediaCodec m) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo();
-        try { while (!dur) { int i = m.dequeueOutputBuffer(b, 50000); if (i < 0) continue; for (int n; (n = m.dequeueOutputBuffer(b, 0)) >= 0; i = n) { m.releaseOutputBuffer(i, false); fazla++; } Long g = giris.remove(b.presentationTimeUs); if (g != null) cozmeUs = (cozmeUs * 7 + Akis.us() - g) / 8; if (giris.size() > 100) giris.clear(); m.releaseOutputBuffer(i, System.nanoTime()); if (ilk) { ilk = false; ilkKare.run(); } } }
+        try { while (!dur) { int i = m.dequeueOutputBuffer(b, 50000); if (i < 0) continue; for (int n; (n = m.dequeueOutputBuffer(b, 0)) >= 0; i = n) { m.releaseOutputBuffer(i, false); fazla++; } Long g = giris.remove(b.presentationTimeUs); if (g != null) cozmeUs = (cozmeUs * 7 + Akis.us() - g) / 8; if (giris.size() > 100) giris.clear(); m.releaseOutputBuffer(i, System.nanoTime()); hata = 0; if (ilk) { ilk = false; ilkKare.run(); } } }
         catch (IllegalStateException e) { /* çözücü kapandı */ }
     }
     private void kapat() { MediaCodec m = c; c = null; if (m == null) return; try { m.stop(); } catch (IllegalStateException e) { /* zaten hatalı */ } m.release(); giris.clear(); }
