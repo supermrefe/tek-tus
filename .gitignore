@@ -1,0 +1,11 @@
+bin/
+bin-yeni/
+bin-eski/
+veri/
+testler/cikti/
+*.obj
+*.pdb
+*.pfx
+*.pem
+*.key
+dagitim/*.idsig

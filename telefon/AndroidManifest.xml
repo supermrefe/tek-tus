@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tr.barlas.tektus">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <queries><package android:name="com.tailscale.ipn" /></queries>
+    <application android:label="Bilgisayarım" android:icon="@mipmap/ikon" android:appCategory="game" android:allowBackup="false" android:hasCode="true"
+        android:usesCleartextTraffic="false" android:theme="@style/Tema" android:enableOnBackInvokedCallback="false">
+        <activity android:name=".Ana" android:exported="true" android:launchMode="singleTask" android:screenOrientation="userLandscape" android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density" android:windowSoftInputMode="adjustNothing|stateHidden">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="tektus" /></intent-filter>
+        </activity>
+    </application>
+</manifest>
