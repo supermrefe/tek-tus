@@ -37,7 +37,7 @@ namespace TekTus {
         public static void Yaz(string ip, string s) { lock (d) { var k = Al(ip); if (k.Yazildi > DateTime.UtcNow.AddMinutes(-1)) return; k.Yazildi = DateTime.UtcNow; } Kasa.Gunluk(s); }
     }
 
-    /// Yalnız TLS dinler: ev ağı adresi (izin verildiyse) ve Tailscale adresi. Web sayfası sunmaz; tek uç /ws, tek istemci kendi uygulamamız.
+    /// Yalnız TLS dinler: ev ağı adresi (izin verildiyse) ve Tailscale adresi. Tek uç /ws, tek istemci kendi uygulamamız; kare ekrandayken ayrıca indirme sayfası (Sayfa.cs).
     class Sunucu {
         public const int Kapi = 47801, UdpKapi = 47802;
         class Uc { public TcpListener L; public string Ip; public int Acik; }
@@ -84,6 +84,8 @@ namespace TekTus {
 
         void Karsila(TcpClient c, string yerel, string ip, Action kimlikTamam) {
             c.NoDelay = true; c.ReceiveTimeout = 10000; c.SendTimeout = 5000;
+            var bas = new byte[1]; if (c.Client.Receive(bas, 1, SocketFlags.Peek) != 1) return;
+            if (bas[0] == 'G') { string i; Dictionary<string, string> h; var d = c.GetStream(); if (BaslikOku(d, out i, out h)) Sayfa.Yanitla(d, i, h, yerel, ip); return; } // TLS 0x16 ile başlar; bu yalnız indirme sayfası
             using (var s = new SslStream(c.GetStream(), false)) {
                 s.AuthenticateAsServer(Kasa.Sertifika(), false, SslProtocols.Tls12 | SslProtocols.Tls13, false);
                 Dictionary<string, string> b; string ilk;

@@ -32,6 +32,7 @@ static class H {
             for (int i = 0; i < 30; i++) { Thread.Sleep(100); var m = FindWindow("#32770", "Tek Tuş"); if (m != IntPtr.Zero) { Thread.Sleep(200); PostMessage(m, 0x111, (IntPtr)6, IntPtr.Zero); De("1"); return 0; } }
             De("0"); return 1;
         }
+        if (a[0] == "pencere") { var h = FindWindow(null, "Tek Tuş"); RECT w; if (h == IntPtr.Zero) return 2; GetWindowRect(h, out w); using (var b = new Bitmap(w.r - w.l, w.b - w.t)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); } b.Save(a[1]); } return 0; }
         if (a[0] == "qr") {
             var h = FindWindow(null, "Tek Tuş"); if (h == IntPtr.Zero) return 2;
             

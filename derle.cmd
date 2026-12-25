@@ -9,7 +9,7 @@ if not exist %TT_BIN% mkdir %TT_BIN%
 if "%1"=="sunucu" goto sunucu
 call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 cl /nologo /utf-8 /O2 /W3 /EHsc /std:c++20 /MT /DUNICODE /D_UNICODE /guard:cf /Fo%TT_BIN%\ /Fe%TT_BIN%\TekTusMotor.exe motor\motor.cpp ^
-  d3d11.lib dxgi.lib mfplat.lib mf.lib mfuuid.lib ole32.lib oleaut32.lib user32.lib advapi32.lib winmm.lib strmiids.lib ws2_32.lib bcrypt.lib setupapi.lib avrt.lib /link /DYNAMICBASE /NXCOMPAT || exit /b 1
+  d3d11.lib dxgi.lib mfplat.lib mf.lib mfuuid.lib ole32.lib oleaut32.lib user32.lib advapi32.lib winmm.lib strmiids.lib ws2_32.lib bcrypt.lib setupapi.lib avrt.lib qwave.lib /link /DYNAMICBASE /NXCOMPAT || exit /b 1
 if "%1"=="motor" exit /b 0
 :sunucu
 set REF=C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8

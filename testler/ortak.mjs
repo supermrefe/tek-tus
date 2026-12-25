@@ -45,7 +45,12 @@ export async function tektusBaslat(temiz = true, sessiz = false) {
   for (let i = 0; i < 50 && !await kapiAcik(47801); i++) await bekle(100);
   return p;
 }
-export async function qrOku() { for (let i = 0; i < 12; i++) { try { return qrCoz(hedef('qr')); } catch (e) { if (i === 11) throw e; await bekle(400); } } }
+/// Karedeki web adresi (telefon kamerasının gördüğü).
+export async function qrAdres() { for (let i = 0; i < 12; i++) { try { return qrCoz(hedef('qr')); } catch (e) { if (i === 11) throw e; await bekle(400); } } }
+/// Aynı bilgi, uygulamanın bağlantı biçiminde.
+export async function qrOku() { for (let i = 0; i < 12; i++) { try { return 'tektus:e/' + qrCoz(hedef('qr')).split('/#')[1]; } catch (e) { if (i === 11) throw e; await bekle(400); } } }
+/// Öykünücüde yazısı verilen düğmeye dokunur (ekran düzeni değişse de çalışır).
+export function dugme(adb, yazi) { for (let i = 0; i < 4; i++) { adb('shell', 'rm', '-f', '/sdcard/d.xml'); if (/dumped/.test(adb('shell', 'uiautomator dump /sdcard/d.xml 2>&1 || true'))) break; } const x = adb('shell', 'cat', '/sdcard/d.xml'), d = [...x.matchAll(/<node [^>]*>/g)].map(m => m[0]).find(n => n.includes(`text="${yazi}"`) || n.includes(`content-desc="${yazi}"`)); if (!d) throw Error('düğme yok: ' + yazi + ' | ' + [...x.matchAll(/text="([^"]+)"/g)].map(m => m[1]).join(' / ')); const [, a, b, c, e] = d.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).map(Number); adb('shell', 'input', 'tap', '' + (a + c >> 1), '' + (b + e >> 1)); }
 export const gizli = process.env.TEKTUS_GIZLI === '1';
 export const tektusDurdur = () => { try { execFileSync(TEKTUS, ['/durdur', '/deneme'], { timeout: 9000 }); } catch { } };
 

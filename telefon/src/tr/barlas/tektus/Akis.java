@@ -20,9 +20,10 @@ final class Akis {
     private long raporSon, gelenPaket, gecBorc; volatile int kayipSay; private int fAtilan; private long fTop, fN; volatile long sonPaket;
 
     static long us() { return System.nanoTime() / 1000; }
-    Akis(String adres, int kapi, int oturum, byte[] k, Dinleyici d) throws Exception {
+    Akis(String adres, int kapi, int oturum, byte[] k, Dinleyici d) throws Exception { this(adres, kapi, oturum, k, d, null); }
+    Akis(String adres, int kapi, int oturum, byte[] k, Dinleyici d, Baglanti.Yol yol) throws Exception {
         this.d = d; sid = oturum; pc = new InetSocketAddress(adres, kapi); anahtar = new SecretKeySpec(k, "AES"); coz = Cipher.getInstance("AES/GCM/NoPadding"); sar = Cipher.getInstance("AES/GCM/NoPadding");
-        s = new DatagramSocket(); s.connect(pc); s.setReceiveBufferSize(4 << 20); try { s.setTrafficClass(0xB8); } catch (SocketException e) { /* öncelik verilemedi */ }
+        s = new DatagramSocket(); if (yol != null && Baglanti.yerelMi(adres)) yol.bagla(s); s.connect(pc); s.setReceiveBufferSize(4 << 20); try { s.setTrafficClass(0xB8); } catch (SocketException e) { /* öncelik verilemedi */ }
     }
     void basla() {
         sonPaket = us();

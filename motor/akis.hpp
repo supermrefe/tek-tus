@@ -9,6 +9,7 @@
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 #include <avrt.h>
+#include <qos2.h>
 #include <array>
 #include <condition_variable>
 #include <functional>
@@ -147,7 +148,7 @@ struct Akis {
         if (ses && !g_baskaMasa) sesci = std::thread([this] { sesDongusu(); });
         return true;
     }
-    ~Akis() { dur = true; if (alici.joinable()) alici.join(); if (sesci.joinable()) sesci.join(); if (s != INVALID_SOCKET) closesocket(s); }
+    ~Akis() { dur = true; if (alici.joinable()) alici.join(); if (sesci.joinable()) sesci.join(); if (qosIs.joinable()) qosIs.join(); if (qos) QOSCloseHandle(qos); if (s != INVALID_SOCKET) closesocket(s); }
 
     bool yolla(const uint8_t* g, size_t n) {
         uint8_t b[1500]; if (n + 28 > sizeof b) return false;
@@ -156,6 +157,14 @@ struct Akis {
         uint64_t c = ++sayac; memcpy(b, &sid, 4); memcpy(b + 4, &c, 8); memcpy(b + 12, g, n);
         if (!gcm.calis(true, 1, b, b + 12, (ULONG)n, b + 12 + n)) return false;
         return sendto(s, (char*)b, (int)n + 28, 0, (sockaddr*)&es, sizeof es) > 0;
+    }
+    /// Ev ağında görüntü paketlerini "video" sınıfıyla işaretler: Wi-Fi modemi onları indirme gibi işlerin önüne alır. Yönetici istemez, olmazsa akış sürer.
+    HANDLE qos = nullptr; std::thread qosIs;
+    void oncelik(const sockaddr_in& h) {
+        uint32_t a = ntohl(h.sin_addr.s_addr); if (qos || !((a >> 24) == 10 || (a >> 16) == 0xC0A8 || (a >> 20) == 0xAC1)) return;
+        QOS_VERSION v{1, 0}; QOS_FLOWID akisNo = 0; if (!QOSCreateHandle(&v, &qos)) { qos = nullptr; return; }
+        BOOL t = QOSAddSocketToFlow(qos, s, (PSOCKADDR)&h, QOSTrafficTypeAudioVideo, QOS_NON_ADAPTIVE_FLOW, &akisNo);
+        char y[64]; snprintf(y, sizeof y, t ? "ag onceligi acik" : "ag onceligi yok %lu", GetLastError()); yazGunluk(y);
     }
     void titresimYolla(int p) { uint8_t g[8] = {3, (uint8_t)p, (uint8_t)(titre[p] >> 8), (uint8_t)titre[p]}; uint32_t q = titreSira; memcpy(g + 4, &q, 4); yolla(g, 8); }
 
@@ -173,8 +182,8 @@ struct Akis {
         for (int i = 0; i < veri; i++) { std::vector<uint8_t> v; baslik(v, (uint16_t)i, false); size_t o = (size_t)i * PARCA, m = std::min<size_t>(PARCA, n - o); memcpy(&v[BAS], p + o, m); pk.v.push_back(std::move(v)); }
         for (int g = 0; g < grup; g++) { std::vector<uint8_t> v; baslik(v, (uint16_t)g, true); for (int i = g; i < veri; i += grup) for (int k = 0; k < PARCA; k++) v[BAS + k] ^= pk.v[i][BAS + k]; pk.v.push_back(std::move(v)); }
         auto kopya = pk.v; { std::lock_guard<std::mutex> k(gecmisKilit); gecmis[no % 64] = std::move(pk); }
-        // Büyük kareyi (anahtar kare) erişim noktasının kuyruğunu taşırmadan yay: 16 pakette 0,35 ms ≈ 430 Mbit/sn.
-        for (size_t i = 0; i < kopya.size(); i++) { size_t m = i < (size_t)veri ? std::min<size_t>(PARCA, n - i * PARCA) : PARCA; yolla(kopya[i].data(), BAS + m); if (i % 16 == 15 && i + 1 < kopya.size()) bekleUs(350); }
+        // Olağan kare (≤ 64 paket, ~75 KB) beklemeden çıkar. Büyüğü erişim noktasının kuyruğunu taşırmadan yay: 16 pakette 0,35 ms ≈ 430 Mbit/sn.
+        for (size_t i = 0; i < kopya.size(); i++) { size_t m = i < (size_t)veri ? std::min<size_t>(PARCA, n - i * PARCA) : PARCA; yolla(kopya[i].data(), BAS + m); if (i >= 63 && i % 16 == 15 && i + 1 < kopya.size()) bekleUs(350); }
     }
 
     // ---- bit hızı: gerçek kayıp ya da SÜREN birikme varsa düş, temizse hızla çık ----
@@ -216,7 +225,7 @@ struct Akis {
             if (!gcm.calis(false, 2, b, b + 12, n - 28, b + n - 16) || tekrar(c)) continue;
             uint8_t* p = b + 12; n -= 28; int64_t t = saat(); sonDuyulan = t;
             if (c == enSon) { std::lock_guard<std::mutex> k(yaz); es = g; } // telefon ağ değiştirirse izle
-            if (!vardi) { vardi = true; anahtarKare(); }
+            if (!vardi) { vardi = true; anahtarKare(); if (!qosIs.joinable()) qosIs = std::thread([this, g] { oncelik(g); }); } // Windows hizmeti ağır açılabilir: ilk kareyi bekletmez
             switch (p[0]) {
             case 10: if (n == 9) { uint8_t y[17] = {4}; memcpy(y + 1, p + 1, 8); memcpy(y + 9, &t, 8); yolla(y, 17); } break;
             case 11: if (n == 18 && p[1] < 4) {

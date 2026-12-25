@@ -21,7 +21,7 @@ final class Kimlik implements Baglanti.Imzaci {
     private String takma() { return p.getString("anahtar", "tektus"); }
     private static void sil(String ad) { try { depo().deleteEntry(ad); } catch (Exception e) { /* yoktu */ } }
     /** Bilgisayarın bildirdiği güncel adresler öne, eskiler arkaya: ev ağı adresi ya da Tailscale sonradan eklenebilir. */
-    void adresEkle(List<String> yeni) { LinkedHashSet<String> s = new LinkedHashSet<>(yeni); s.addAll(adresler()); List<String> l = new ArrayList<>(s); p.edit().putString("adres", String.join(",", l.subList(0, Math.min(5, l.size())))).apply(); }
+    void adresEkle(List<String> yeni) { LinkedHashSet<String> s = new LinkedHashSet<>(yeni); s.addAll(adresler()); List<String> l = new ArrayList<>(); int ev = 0; for (String a : s) if (!Baglanti.yerelMi(a) || ev++ < 3) l.add(a); p.edit().putString("adres", String.join(",", l.subList(0, Math.min(6, l.size())))).apply(); } // eski ev adresleri dış adresi listeden itmesin
     void unut() { p.edit().remove("id").remove("iz").remove("adres").apply(); sil(takma()); }
     Anahtar uret() throws Exception { String ad = takma().equals("tektus") ? "tektus2" : "tektus"; KeyPairGenerator g = KeyPairGenerator.getInstance("EC", "AndroidKeyStore"); g.initialize(new KeyGenParameterSpec.Builder(ad, KeyProperties.PURPOSE_SIGN).setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1")).setDigests(KeyProperties.DIGEST_SHA256).build()); g.generateKeyPair(); return new Anahtar(ad); }
     public byte[] acik() throws Exception { return new Anahtar(takma()).acik(); }

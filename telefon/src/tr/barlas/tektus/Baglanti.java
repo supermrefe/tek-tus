@@ -2,11 +2,13 @@ package tr.barlas.tektus;
 
 import java.io.*;
 import java.net.*;
+import java.nio.channels.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.security.cert.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.*;
 import javax.net.ssl.*;
 
@@ -18,7 +20,7 @@ final class Baglanti implements Closeable {
 
     final SSLSocket s; final String adres; private final InputStream g; private final OutputStream c; private final byte[] iz;
     private final SecureRandom rast = new SecureRandom();
-    String id, bilgisayar; List<String> adresler = new ArrayList<>();
+    String id, bilgisayar, apk; List<String> adresler = new ArrayList<>();
     /** Son okunan ileti: metin ya da ikili. */
     static final class Ileti { String metin; byte[] ikili; }
 
@@ -27,22 +29,59 @@ final class Baglanti implements Closeable {
         iz = MessageDigest.getInstance("SHA-256").digest(s.getSession().getPeerCertificates()[0].getEncoded());
     }
 
-    /** Bütün adresleri aynı anda dener, ilk bağlananı kullanır. Ev ağı, Tailscale'den az önce başlar. */
-    static Baglanti yaris(List<String> adresler, byte[] pin, int ms) throws Exception {
+    /** Telefonun yerel ağ kartı. Ev adresleri doğrudan bu karttan denenir: açık bir VPN ya da mobil veri araya girmez. */
+    interface Yol { /** Bu karttaki IPv4 adresimiz. */ String ip(); void bagla(Socket s) throws IOException; void bagla(DatagramSocket s) throws IOException; }
+
+    private static int[] sayi(String a) { String[] p = a.split("\\."); if (p.length != 4) return null; int[] n = new int[4]; try { for (int i = 0; i < 4; i++) { n[i] = Integer.parseInt(p[i]); if (n[i] < 0 || n[i] > 255) return null; } } catch (NumberFormatException e) { return null; } return n; }
+    /** Ev ağı adresi mi (RFC 1918)? Tailscale 100.64/10 kullanır. */
+    static boolean yerelMi(String a) { int[] n = sayi(a); return n != null && (n[0] == 10 || n[0] == 192 && n[1] == 168 || n[0] == 172 && n[1] >= 16 && n[1] < 32); }
+    static boolean disMi(String a) { int[] n = sayi(a); return n != null && n[0] == 100 && n[1] >= 64 && n[1] < 128; }
+    private static String ag(String a) { return a.substring(0, a.lastIndexOf('.') + 1); }
+    /** Telefon, bilgisayarın daha önce görüldüğü adres aralığında mı? Yaygın aralıklar (192.168.1.x) başka yerde de çıkabilir; o yüzden kesin kanıt değildir ve arama seyrek yapılır. */
+    static boolean evdeMi(String ip, List<String> adresler) { if (ip == null || !yerelMi(ip)) return false; for (String a : adresler) if (yerelMi(a) && ag(a).equals(ag(ip))) return true; return false; }
+
+    static Baglanti yaris(List<String> adresler, byte[] pin, int ms) throws Exception { return yaris(adresler, pin, ms, null, true); }
+    /**
+     * Bilinen adresleri aynı anda dener, ilk bağlananı kullanır. Ev ağındaysak ve bilgisayar hemen yanıt vermezse adresi değişmiş
+     * olabilir (modem yeniden dağıtır): aynı ağda bizim kapımız açık olan aranır. Bulunan da parmak izinden geçer. Tailscale evde en son denenir.
+     */
+    static Baglanti yaris(List<String> adresler, byte[] pin, int ms, Yol yol, boolean aramali) throws Exception {
+        final boolean evde = yol != null && evdeMi(yol.ip(), adresler); final AtomicBoolean bitti = new AtomicBoolean(); final long t0 = System.nanoTime();
         ExecutorService ex = Executors.newCachedThreadPool(); CompletionService<Baglanti> cs = new ExecutorCompletionService<>(ex); int n = 0; Exception son = new IOException("adres yok");
-        for (String a : adresler) { final int gec = a.startsWith("100.") ? 300 : 0; n++; cs.submit(() -> { Thread.sleep(gec); return tek(a, pin, ms); }); }
+        for (String a : adresler) { final int gec = !disMi(a) ? 0 : evde ? 1500 : yol == null ? 300 : 0; n++; cs.submit(() -> { Thread.sleep(gec); if (bitti.get()) throw new IOException("gerek kalmadı"); return tek(a, pin, ms, yol); }); }
+        if (aramali && yol != null && yol.ip() != null) { n++; cs.submit(() -> { Thread.sleep(150); return ara(yol, adresler, pin, bitti); }); }
         Baglanti b = null;
         try { for (int i = 0; i < n && b == null; i++) try { b = cs.take().get(); } catch (ExecutionException e) { son = (Exception) e.getCause(); } }
         finally {
-            final int kalan = n; final Baglanti kazanan = b; ex.shutdown();
-            Thread t = new Thread(() -> { for (int i = 0; i < kalan; i++) try { Future<Baglanti> f = cs.poll(ms + 1000, TimeUnit.MILLISECONDS); if (f == null) return; Baglanti x = f.get(); if (x != kazanan) x.close(); } catch (Exception e) { /* yarışı kaybeden */ } }); t.setDaemon(true); t.start();
+            bitti.set(true); final int kalan = n; final Baglanti kazanan = b; ex.shutdown();
+            Thread t = new Thread(() -> { for (int i = 0; i < kalan; i++) try { Future<Baglanti> f = cs.poll(ms + 3000, TimeUnit.MILLISECONDS); if (f == null) return; Baglanti x = f.get(); if (x != kazanan) x.close(); } catch (Exception e) { /* yarışı kaybeden */ } }); t.setDaemon(true); t.start();
         }
         if (b == null) throw son;
-        return b;
+        b.sureMs = (int) ((System.nanoTime() - t0) / 1000000); return b;
     }
-    private static Baglanti tek(String adres, byte[] pin, int ms) throws Exception {
+    int sureMs;
+
+    /** Aynı ağdaki (en çok 254) adreste kapımızı yoklar; eski adrese yakın olandan başlar. Yalnız doğru sertifikayı gösteren kabul edilir. */
+    private static Baglanti ara(Yol yol, List<String> bilinen, byte[] pin, AtomicBoolean bitti) throws Exception {
+        final String on = ag(yol.ip()); int m = 100; for (String a : bilinen) if (yerelMi(a) && ag(a).equals(on)) { m = sayi(a)[3]; break; } final int merkez = m;
+        List<Integer> sira = new ArrayList<>(); for (int i = 1; i < 255; i++) if (!bilinen.contains(on + i) && !yol.ip().equals(on + i)) sira.add(i); sira.sort(Comparator.comparingInt(i -> Math.abs(i - merkez)));
+        Selector sec = Selector.open(); int k = 0; long t0 = System.nanoTime(), dalga = 0;
+        try {
+            while (!bitti.get()) {
+                long t = (System.nanoTime() - t0) / 1000000; if (t > 2600 || k == sira.size() && sec.keys().isEmpty()) break;
+                if (k < sira.size() && t >= dalga) { dalga = t + 25; for (int j = 0; j < 32 && k < sira.size(); j++, k++) { SocketChannel c = SocketChannel.open(); try { c.configureBlocking(false); yol.bagla(c.socket()); String h = on + sira.get(k); if (c.connect(new InetSocketAddress(InetAddress.getByName(h), KAPI))) c.close(); else c.register(sec, SelectionKey.OP_CONNECT, h); } catch (IOException e) { c.close(); } } }
+                sec.select(15);
+                for (Iterator<SelectionKey> i = sec.selectedKeys().iterator(); i.hasNext(); ) {
+                    SelectionKey x = i.next(); i.remove(); SocketChannel c = (SocketChannel) x.channel(); String h = (String) x.attachment(); boolean acik = false; try { acik = c.finishConnect(); } catch (IOException e) { /* o adreste biz yokuz */ } x.cancel(); c.close();
+                    for (int j = 0; acik && j < 2 && !bitti.get(); j++) try { return tek(h, pin, 1500, yol); } catch (SSLException | SocketTimeoutException e) { break; /* başka bir bilgisayar ya da sessiz bir aygıt */ } catch (IOException e) { /* anlık kopma: bir kez daha */ }
+                }
+            }
+        } finally { for (SelectionKey x : sec.keys()) try { x.channel().close(); } catch (IOException e) { /* kapanıyor */ } sec.close(); }
+        throw new IOException("bu ağda yok");
+    }
+    private static Baglanti tek(String adres, byte[] pin, int ms, Yol yol) throws Exception {
         if (pin == null || pin.length != 16) throw new IOException("parmak izi yok"); // boş iz her sertifikaya uyardı
-        Socket d = new Socket(); d.setTcpNoDelay(true); d.connect(new InetSocketAddress(adres, KAPI), ms); d.setSoTimeout(6000);
+        Socket d = new Socket(); d.setTcpNoDelay(true); if (yol != null && yerelMi(adres)) yol.bagla(d); d.connect(new InetSocketAddress(adres, KAPI), ms); d.setSoTimeout(Math.min(6000, ms + 500));
         try {
             SSLContext x = SSLContext.getInstance("TLS");
             x.init(null, new TrustManager[]{new X509TrustManager() {
@@ -54,7 +93,7 @@ final class Baglanti implements Closeable {
                 }
                 public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
             }}, null);
-            SSLSocket s = (SSLSocket) x.getSocketFactory().createSocket(d, adres, KAPI, true); s.startHandshake();
+            SSLSocket s = (SSLSocket) x.getSocketFactory().createSocket(d, adres, KAPI, true); s.startHandshake(); s.setSoTimeout(6000);
             return new Baglanti(s, adres);
         } catch (Exception e) { d.close(); throw e; }
     }
@@ -72,7 +111,7 @@ final class Baglanti implements Closeable {
         if (belirtec != null) metin("{\"t\":\"eslestir\",\"belirtec\":\"" + belirtec + "\",\"anahtar\":\"" + b64(im.acik()) + "\",\"ad\":\"" + ad.replaceAll("[^\\p{L}\\p{N} .-]", "") + "\",\"imza\":\"" + b64(im.imzala(("TekTus2|eslestir|" + h + "|" + soru + "|" + belirtec).getBytes(StandardCharsets.UTF_8))) + "\"}");
         else metin("{\"t\":\"giris\",\"id\":\"" + kimlik + "\",\"imza\":\"" + b64(im.imzala(("TekTus2|giris|" + h + "|" + soru).getBytes(StandardCharsets.UTF_8))) + "\"}");
         String j = oku().metin; if (j == null || !"tamam".equals(al(j, "t"))) throw new IOException("beklenmeyen yanıt");
-        id = al(j, "id"); bilgisayar = al(j, "bilgisayar"); Matcher m = Pattern.compile("\"adresler\":\\[([^\\]]*)\\]").matcher(j);
+        id = al(j, "id"); bilgisayar = al(j, "bilgisayar"); apk = al(j, "apk"); Matcher m = Pattern.compile("\"adresler\":\\[([^\\]]*)\\]").matcher(j);
         if (m.find()) for (String x : m.group(1).split(",")) { String y = x.replace("\"", "").trim(); if (y.matches("[\\d.]{7,15}")) adresler.add(y); }
     }
     private void tam(byte[] b, int n) throws IOException { int o = 0; while (o < n) { int r = g.read(b, o, n - o); if (r < 0) throw new EOFException(); o += r; } }

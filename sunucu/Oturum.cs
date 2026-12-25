@@ -54,7 +54,7 @@ namespace TekTus {
                 Kasa.Goruldu(cihaz);
                 Kasa.Gunluk("BAĞLANDI  " + cihaz.Ad + " (" + cihaz.Id.Substring(0, 8) + ") " + adres + (adres.StartsWith("100.") ? " Tailscale" : " ev ağı"));
                 Degisti?.Invoke();
-                ws.Metin(Yaz(new { t = "tamam", id = cihaz.Id, bilgisayar = Environment.MachineName, adresler = sunucu.Adresler() }));
+                string apkAd; int apkKod = Apk.Kod(out apkAd); ws.Metin(Yaz(new { t = "tamam", id = cihaz.Id, bilgisayar = Environment.MachineName, adresler = sunucu.Adresler(), apk = apkKod }));
                 ws.ZamanAsimi = 8000; // telefon saniyede bir yoklar
                 Dongu();
             } finally {
@@ -154,7 +154,7 @@ namespace TekTus {
             return false;
         }
         void Dongu() {
-            bool acildi = false; int kolKaydi = 0; var olcum = new Stopwatch();
+            bool acildi = false, apkGitti = false; int kolKaydi = 0; var olcum = new Stopwatch();
             while (true) {
                 bool metin; var g = ws.Oku(out metin);
                 if (g == null || g.Length == 0) return;
@@ -170,6 +170,7 @@ namespace TekTus {
                     Buffer.BlockCopy(BitConverter.GetBytes((ushort)Sayi(j, "yukseklik", 1080, 360, 2160)), 0, m, 2, 2); m[4] = (byte)Sayi(j, "fps", 60, 30, 120);
                     Buffer.BlockCopy(BitConverter.GetBytes(Sayi(j, "mbit", 60, 2, 150) * 1000000), 0, m, 5, 4); MotoraYaz(m);
                 }
+                else if (t == "apk") { if (apkGitti) continue; apkGitti = true; var d = Apk.Oku(); if (d == null || d.Length > 3900000) continue; var m = new byte[d.Length + 1]; m[0] = 9; Buffer.BlockCopy(d, 0, m, 1, d.Length); ws.Gonder(2, m, 0, m.Length); }
                 else if (t == "kol") { if (kolKaydi++ < 20) Kasa.Gunluk("OYUN KOLU " + Temiz(Al(j, "ad"), 60) + " (vid " + Sayi(j, "vid", 0, 0, 65535).ToString("x4") + " pid " + Sayi(j, "pid", 0, 0, 65535).ToString("x4") + ")"); }
                 else if (t == "olc") { if (olcum.IsRunning && olcum.ElapsedMilliseconds < 1000) continue; olcum.Restart(); Kasa.Olcum("TEL", string.Join(" ", j.Where(k => k.Key != "t" && k.Key.Length < 16 && (k.Value is int || k.Value is decimal || k.Value is double)).Take(20).Select(k => Temiz(k.Key, 15) + "=" + Convert.ToString(k.Value, CultureInfo.InvariantCulture)))); }
                 else return;

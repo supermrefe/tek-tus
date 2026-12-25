@@ -1,11 +1,11 @@
 // Yalnız öykünücü (adb -e); bağlı gerçek telefona dokunmaz. Android öykünücüsünde gerçek uygulama: eşleş → görüntü → menü → yeniden aç. Öykünücü açık ve APK kurulu olmalı. ~45 sn
-import { spawn, execFileSync } from 'node:child_process'; import { writeFileSync, readFileSync, readdirSync } from 'node:fs'; import { bekle, denetle, gizli, HEDEF, hedef, kok, qrOku, sonuc, tektusBaslat, tektusDurdur } from './ortak.mjs';
+import { spawn, execFileSync } from 'node:child_process'; import { writeFileSync, readFileSync, readdirSync } from 'node:fs'; import { bekle, denetle, dugme, gizli, HEDEF, hedef, kok, qrOku, sonuc, tektusBaslat, tektusDurdur } from './ortak.mjs';
 const ADB = process.env.LOCALAPPDATA + '/Android/Sdk/platform-tools/adb.exe', P = 'tr.barlas.tektus', adb = (...a) => execFileSync(ADB, ['-e', ...a], { encoding: 'utf8', maxBuffer: 5e7 }), resim = ad => writeFileSync(kok + 'testler/cikti/' + ad, execFileSync(ADB, ['-e', 'exec-out', 'screencap', '-p'], { maxBuffer: 5e7 }));
 const gunluk = () => { const v = kok + 'testler/cikti/veri/'; return readdirSync(v).filter(f => f.endsWith('.log')).map(f => readFileSync(v + f, 'utf8')).join('\n'); }, bekleG = async (r, ms) => { const s = Date.now(); while (Date.now() - s < ms) { if (r.test(gunluk())) return Date.now() - s; await bekle(100); } return 0; };
 await tektusBaslat(); const anim = gizli ? null : spawn(HEDEF, ['anim', '60'], { stdio: 'ignore' });
 try {
   adb('logcat', '-c'); adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); adb('shell', 'pm', 'clear', P); adb('shell', 'am', 'start', '-n', P + '/.Ana'); await bekle(2500); resim('t1-karsila.png');
-  const qr = await qrOku(); adb('shell', `am start -a android.intent.action.VIEW -d '${qr}' ${P}`); await bekle(1500); resim('t2-onay.png'); adb('shell', 'input', 'tap', '1258', '979'); // "Bağlan" (3120×1440 AVD)
+  const qr = await qrOku(); adb('shell', `am start -a android.intent.action.VIEW -d '${qr}' ${P}`); await bekle(1500); resim('t2-onay.png'); dugme(adb, 'Bağlan');
   denetle('Uygulama eşleşti', !!await bekleG(/EŞLEŞTİ/, 9000)); denetle('Telefondan ölçüm geliyor (görüntü çiziliyor)', !!await bekleG(/TEL .*fps=(?:[5-9]|\d\d)/, 15000)); if (gizli) resim('t3-goruntu.png'); // --canli iken alınmaz: bilgisayarda açık kişisel pencereler görünür
   adb('shell', 'input', 'keyevent', 'BACK'); await bekle(1200); if (gizli) resim('t4-menu.png'); adb('shell', 'input', 'keyevent', 'BACK'); await bekle(400);
   if (gizli) { // Çekirdek düzeyinde sahte kol (uinput): Android onu gerçek kol sanar. Bilgisayarda sanal kol takılmaz, motor gelen değeri günlüğe yazar.
